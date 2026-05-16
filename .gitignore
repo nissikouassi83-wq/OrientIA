@@ -1,0 +1,49 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Secrets backend Django
+.env
+backend/.env
+
+# Uploaded media files (CVs, etc.)
+backend/media/
+
+# Environnement virtuel Python (backend)
+backend/venv/
+backend/db.sqlite3
+
+# Output / log files
+*_err.txt
+*_err2.txt
+*_out.txt
+*_out2.txt
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Claude Code local settings
+.claude/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

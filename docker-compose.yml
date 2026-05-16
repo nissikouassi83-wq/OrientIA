@@ -1,0 +1,15 @@
+# PostgreSQL avec pgvector pour OrientIA (dev local)
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: orientia
+      POSTGRES_USER: orientia
+      POSTGRES_PASSWORD: orientia
+    ports:
+      - "5433:5432"
+    volumes:
+      - orientia_pgdata:/var/lib/postgresql/data
+
+volumes:
+  orientia_pgdata:
