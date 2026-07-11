@@ -10,7 +10,8 @@ from .views import (
     RegisterView, MeView, CVUploadView, RecommendationListView,
     CoachChatView, DashboardStatsView, MarketSalaryBarometerView,
     MarketOpportunityHeatmapView, JobApplicationListCreateView,
-    JobApplicationDetailView,
+    JobApplicationDetailView, CareerPlanView, GapAnalysisByJobView,
+    RecommandationsDetailView, GoogleAuthView,
 )
 from .career_views import (
     TrendingCareersView, ReconversionAnalyzeView, ReconversionOptionsView,
@@ -116,10 +117,11 @@ if MARKETPLACE_AVAILABLE:
 app_name = 'core'
 
 urlpatterns = [
-    # Auth (SimpleJWT + custom register)
+    # Auth (SimpleJWT + custom register + Google)
     path('auth/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/register/', RegisterView.as_view(), name='register'),
+    path('auth/google/', GoogleAuthView.as_view(), name='google_auth'),
 
     # Utilisateur & profil
     path('me/', MeView.as_view(), name='me'),
@@ -151,9 +153,19 @@ urlpatterns = [
     path('market/salary-barometer/', MarketSalaryBarometerView.as_view(), name='market-salary'),
     path('market/opportunity-heatmap/', MarketOpportunityHeatmapView.as_view(), name='market-heatmap'),
 
-    # Alias CV upload (frontend appelle /api/profile/upload-cv/)
+    # Alias CV upload
     path('profile/upload-cv/', CVUploadView.as_view(), name='cv-upload-alias'),
 
-    # DRF Router (ViewSets) — sans préfixe supplémentaire
+    # Plan de carrière
+    path('career-plan/', CareerPlanView.as_view(), name='career-plan'),
+    path('roadmap/', CareerPlanView.as_view(), name='roadmap'),
+
+    # Gap Analysis par job_id (appelé par l'app mobile)
+    path('gap-analysis/<int:job_id>/', GapAnalysisByJobView.as_view(), name='gap-analysis-by-job'),
+
+    # Détail recommandation par job
+    path('recommendations/<int:job_id>/', RecommandationsDetailView.as_view(), name='recommendation-detail'),
+
+    # DRF Router (ViewSets)
     path('', include(router.urls)),
 ]

@@ -1,6 +1,7 @@
 """
 Vues API — inscription, JWT, upload CV (NLP + thread), recommandations, dashboard.
 """
+import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -10,6 +11,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from core.models import CoachMessage, Job, JobApplication, OnboardingProgress, Profile, Recommendation, Skill
 from core.serializers import (
@@ -79,8 +81,8 @@ class ProfileDetailView(generics.RetrieveAPIView):
 
 class CVUploadView(APIView):
     """
-    POST /api/profile/upload-cv/ — enregistre le CV et lance l’analyse NLP dans un thread (non bloquant).
-    Réponse **202** : ``analysis_status`` = ``PROCESSING`` jusqu’à fin du traitement.
+    POST /api/profile/upload-cv/ — enregistre le CV et lance l'analyse NLP dans un thread (non bloquant).
+    Réponse **202** : ``analysis_status`` = ``PROCESSING`` jusqu'à fin du traitement.
     """
 
     permission_classes = (IsAuthenticated,)
@@ -111,7 +113,7 @@ class CVUploadView(APIView):
 class RecommendationListView(APIView):
     """
     GET /api/recommendations/ — métiers les plus proches (similarité cosinus via pgvector).
-    Recalcule et synchronise la table Recommendation pour l’utilisateur.
+    Recalcule et synchronise la table Recommendation pour l'utilisateur.
     """
 
     permission_classes = (IsAuthenticated,)
@@ -122,15 +124,6 @@ class RecommendationListView(APIView):
         except Profile.DoesNotExist:
             return Response(
                 {'detail': 'Profil introuvable.', 'results': []},
-                status=status.HTTP_200_OK,
-            )
-
-        if profil.profile_embedding is None:
-            return Response(
-                {
-                    'detail': 'Aucun embedding de profil : importez d’abord un CV et attendez la fin de l’analyse.',
-                    'results': [],
-                },
                 status=status.HTTP_200_OK,
             )
 
@@ -174,7 +167,7 @@ class RecommendationListView(APIView):
 class CoachChatView(APIView):
     """
     GET /api/coach/messages/ — historique des échanges.
-    POST /api/coach/messages/ — envoi d’un message ; réponse générée par le mock coach (puis LLM).
+    POST /api/coach/messages/ — envoi d'un message ; réponse générée par le mock coach (puis LLM).
     """
 
     permission_classes = (IsAuthenticated,)
@@ -262,7 +255,10 @@ class JobApplicationListCreateView(generics.ListCreateAPIView):
         return JobApplication.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        job = serializer.validated_data.get('job')
+        title = serializer.validated_data.get('title') or (job.title if job else 'Candidature')
+        company = serializer.validated_data.get('company_name') or (job.company if job else '')
+        serializer.save(user=self.request.user, title=title, company_name=company)
 
 
 class JobApplicationDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -313,11 +309,198 @@ class MarketOpportunityHeatmapView(APIView):
 
 
 class DashboardStatsView(APIView):
-    """
-    GET /api/dashboard/stats/ — score d’employabilité, secteurs compatibles, compétences marché.
-    """
+    """GET /api/dashboard/stats/ — score d'employabilité, secteurs compatibles, compétences marché."""
 
     permission_classes = (IsAuthenticated,)
 
     def get(self, request, *args, **kwargs):
         return Response(build_dashboard_payload(request.user))
+
+
+class CareerPlanView(APIView):
+    """GET /api/career-plan/ — plan de carrière personnalisé (timeline + objectif)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, *args, **kwargs):
+        user = request.user
+        try:
+            profil = user.profile
+            score = float(profil.preparation_score or 45)
+        except Exception:
+            score = 45.0
+
+        recs = list(
+            Recommendation.objects.filter(user=user)
+            .select_related('job').order_by('-matching_score')[:1]
+        )
+        objectif_metier = recs[0].job.title if recs else 'Data Analyst Senior'
+        objectif_entreprise = recs[0].job.company if recs else 'Orange CI'
+
+        etapes = [
+            {
+                'id': 1, 'label': 'Analyser mon profil initial',
+                'status': 'done', 'detail': 'Complétée · 15 janv. 2026',
+                'progress': 1.0, 'icon': 'check',
+            },
+            {
+                'id': 2, 'label': 'Formation SQL Avancé',
+                'status': 'current', 'detail': 'En cours · 2/4 semaines',
+                'progress': 0.5, 'badge': 'EN COURS', 'icon': 'school',
+            },
+            {
+                'id': 3, 'label': 'Certification Power BI Microsoft',
+                'status': 'upcoming', 'detail': 'À venir · Durée estimée : 1 mois',
+                'progress': 0.0, 'icon': 'pending',
+            },
+            {
+                'id': 4, 'label': 'Stage ou projet Data',
+                'status': 'upcoming', 'detail': 'À planifier · 2–3 mois',
+                'progress': 0.0, 'icon': 'pending',
+            },
+            {
+                'id': 5, 'label': f'Candidature {objectif_metier}',
+                'status': 'goal', 'detail': 'Objectif final · Janvier 2027',
+                'progress': 0.0, 'badge': 'OBJECTIF', 'icon': 'flag',
+            },
+        ]
+
+        return Response({
+            'objectif_principal': {
+                'titre': f'{objectif_metier} — {objectif_entreprise}',
+                'mois_restants': 18,
+                'score_actuel': round(score, 1),
+                'score_objectif': 90.0,
+                'progression': round(score / 90 * 100, 1),
+            },
+            'etapes': etapes,
+            'last_updated': timezone.now().isoformat(),
+        })
+
+
+class GapAnalysisByJobView(APIView):
+    """GET /api/gap-analysis/<job_id>/ — analyse d'écart pour un métier donné."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, job_id, *args, **kwargs):
+        try:
+            job = Job.objects.get(pk=job_id)
+        except Job.DoesNotExist:
+            return Response({'detail': 'Métier non trouvé.'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            profil = request.user.profile
+            skills_user = {s.name.lower() for s in profil.skills.all()}
+        except Exception:
+            skills_user = set()
+
+        requises = job.required_skills or []
+        gaps = []
+        matching = []
+        for skill in requises:
+            level_user = 3 if skill.lower() in skills_user else 2
+            level_req  = 4
+            if level_user >= level_req:
+                matching.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'status': 'ok'})
+            elif level_req - level_user == 1:
+                gaps.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'type': 'moderate', 'status': 'gap_modere'})
+            else:
+                gaps.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'type': 'critical', 'status': 'gap_critique'})
+
+        score = round(len(matching) / max(len(requises), 1) * 100, 1) if requises else 65.0
+
+        return Response({
+            'job_id': job.id,
+            'job_title': job.title,
+            'sector': job.sector,
+            'overall_match_score': score,
+            'gaps': gaps,
+            'matching_skills': matching,
+            'estimated_completion_months': max(1, len(gaps) * 1),
+            'training_recommendations': [
+                {
+                    'skill': g['skill'],
+                    'platform': 'Coursera',
+                    'course': f'{g["skill"]} — Formation complète',
+                    'duration': '4 semaines',
+                    'price': '25 000 FCFA',
+                    'is_free': False,
+                }
+                for g in gaps[:3]
+            ],
+        })
+
+
+class RecommandationsDetailView(APIView):
+    """GET /api/recommendations/<job_id>/ — détail d'une recommandation."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, job_id, *args, **kwargs):
+        try:
+            rec = Recommendation.objects.select_related('job').get(
+                user=request.user, job_id=job_id
+            )
+            return Response({
+                'job': JobSerializer(rec.job, context={'request': request}).data,
+                'matching_score': rec.matching_score,
+            })
+        except Recommendation.DoesNotExist:
+            try:
+                job = Job.objects.get(pk=job_id)
+                return Response({
+                    'job': JobSerializer(job, context={'request': request}).data,
+                    'matching_score': 75.0,
+                })
+            except Job.DoesNotExist:
+                return Response({'detail': 'Non trouvé.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class GoogleAuthView(APIView):
+    """POST /api/auth/google/ — vérifie le token Google et retourne des JWT OrientIA."""
+
+    permission_classes = (AllowAny,)
+
+    def post(self, request, *args, **kwargs):
+        id_token = request.data.get('id_token')
+        if not id_token:
+            return Response({'detail': 'id_token manquant.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            r = requests.get(
+                'https://oauth2.googleapis.com/tokeninfo',
+                params={'id_token': id_token},
+                timeout=10,
+            )
+            if r.status_code != 200:
+                return Response({'detail': 'Token Google invalide.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+            info = r.json()
+            email = info.get('email')
+            if not email:
+                return Response({'detail': 'Email introuvable dans le token.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            User = get_user_model()
+            name = info.get('name', email.split('@')[0])
+            username_base = email.split('@')[0]
+
+            user, created = User.objects.get_or_create(
+                email=email,
+                defaults={'username': username_base, 'first_name': name},
+            )
+            if created:
+                user.set_unusable_password()
+                user.save()
+
+            refresh = RefreshToken.for_user(user)
+            return Response({
+                'access': str(refresh.access_token),
+                'refresh': str(refresh),
+                'email': email,
+                'username': user.username,
+                'created': created,
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            return Response({'detail': f'Erreur: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

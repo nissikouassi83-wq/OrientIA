@@ -20,7 +20,12 @@ SECRET_KEY = os.environ.get(
 
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('1', 'true', 'yes')
 
-ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,10.0.2.2').split(',')
+_default_hosts = 'localhost,127.0.0.1,10.0.2.2,192.168.1.125,192.168.1.130'
+ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', _default_hosts).split(',')
+# Railway injecte automatiquement RAILWAY_PUBLIC_DOMAIN
+_railway_domain = os.environ.get('RAILWAY_PUBLIC_DOMAIN', '')
+if _railway_domain:
+    ALLOWED_HOSTS.append(_railway_domain)
 
 # Dimension des embeddings (alignée sur le mock NLP / futurs modèles sentence-transformers)
 EMBEDDING_DIMENSION = int(os.environ.get('EMBEDDING_DIMENSION', '384'))
@@ -64,6 +69,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -94,7 +100,22 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 # Base de données : SQLite (dev rapide) ou PostgreSQL + pgvector (prod / docker-compose).
-if USE_SQLITE:
+_database_url = os.environ.get('DATABASE_URL', '')
+if _database_url:
+    # Railway injecte DATABASE_URL automatiquement
+    import urllib.parse as _up
+    _u = _up.urlparse(_database_url)
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': _u.path.lstrip('/'),
+            'USER': _u.username,
+            'PASSWORD': _u.password,
+            'HOST': _u.hostname,
+            'PORT': _u.port or 5432,
+        }
+    }
+elif USE_SQLITE:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
@@ -102,10 +123,7 @@ if USE_SQLITE:
         }
     }
 else:
-    # Variables : DB_NAME, DB_USER, DB_PASSWORD (ou PGPASSWORD), DB_HOST, DB_PORT.
-    # Avec docker-compose à la racine : DB_USER=orientia DB_PASSWORD=orientia DB_PORT=5433
     _db_password = os.environ.get('DB_PASSWORD') or os.environ.get('PGPASSWORD', '')
-
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -131,6 +149,7 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
