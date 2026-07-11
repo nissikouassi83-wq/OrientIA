@@ -11,7 +11,7 @@ from .views import (
     CoachChatView, DashboardStatsView, MarketSalaryBarometerView,
     MarketOpportunityHeatmapView, JobApplicationListCreateView,
     JobApplicationDetailView, CareerPlanView, GapAnalysisByJobView,
-    RecommandationsDetailView, GoogleAuthView,
+    RecommandationsDetailView, GoogleAuthView, SkillAssessmentView,
 )
 from .career_views import (
     TrendingCareersView, ReconversionAnalyzeView, ReconversionOptionsView,
@@ -122,6 +122,7 @@ urlpatterns = [
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('auth/register/', RegisterView.as_view(), name='register'),
     path('auth/google/', GoogleAuthView.as_view(), name='google_auth'),
+    path('skills/assessment/', SkillAssessmentView.as_view(), name='skill_assessment'),
 
     # Utilisateur & profil
     path('me/', MeView.as_view(), name='me'),

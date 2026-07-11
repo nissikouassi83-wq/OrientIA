@@ -391,19 +391,20 @@ class GapAnalysisByJobView(APIView):
 
         try:
             profil = request.user.profile
-            skills_user = {s.name.lower() for s in profil.skills.all()}
+            skills_user = {s.name.lower(): s.level for s in profil.skills.all()}
         except Exception:
-            skills_user = set()
+            skills_user = {}
 
         requises = job.required_skills or []
         gaps = []
         matching = []
         for skill in requises:
-            level_user = 3 if skill.lower() in skills_user else 2
-            level_req  = 4
+            skill_lower = skill.lower()
+            level_user = skills_user.get(skill_lower, 0)
+            level_req = 4
             if level_user >= level_req:
                 matching.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'status': 'ok'})
-            elif level_req - level_user == 1:
+            elif level_user > 0 and level_req - level_user == 1:
                 gaps.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'type': 'moderate', 'status': 'gap_modere'})
             else:
                 gaps.append({'skill': skill, 'level_user': level_user, 'level_required': level_req, 'type': 'critical', 'status': 'gap_critique'})
@@ -455,6 +456,47 @@ class RecommandationsDetailView(APIView):
                 })
             except Job.DoesNotExist:
                 return Response({'detail': 'Non trouvé.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class SkillAssessmentView(APIView):
+    """
+    POST /api/skills/assessment/ — auto-évaluation des compétences (niveau 1-5).
+    Body: [{"name": "Python", "level": 4}, {"name": "SQL", "level": 3}, ...]
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, *args, **kwargs):
+        try:
+            skills = request.user.profile.skills.all().values('name', 'level')
+            return Response(list(skills))
+        except Exception:
+            return Response([])
+
+    def post(self, request, *args, **kwargs):
+        data = request.data
+        if not isinstance(data, list):
+            return Response({'detail': 'Envoyer une liste de {name, level}.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            profil = request.user.profile
+        except Exception:
+            return Response({'detail': 'Profil introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+
+        updated = []
+        for item in data:
+            name = (item.get('name') or '').strip()
+            level = int(item.get('level', 3))
+            if not name or not (1 <= level <= 5):
+                continue
+            skill, _ = Skill.objects.update_or_create(
+                profile=profil,
+                name__iexact=name,
+                defaults={'name': name, 'level': level},
+            )
+            updated.append({'name': skill.name, 'level': skill.level})
+
+        return Response({'updated': len(updated), 'skills': updated}, status=status.HTTP_200_OK)
 
 
 class GoogleAuthView(APIView):

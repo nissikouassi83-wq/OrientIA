@@ -30,7 +30,7 @@ class User(AbstractUser):
 
     email = models.EmailField(_('adresse e-mail'), unique=True)
     user_type = models.CharField(
-        _('type d’utilisateur'),
+        _("type d'utilisateur"),
         max_length=20,
         choices=UserType.choices,
         default=UserType.STANDARD,
@@ -77,7 +77,7 @@ class Profile(models.Model):
         null=True,
         blank=True,
         validators=[MinValueValidator(0.0), MaxValueValidator(100.0)],
-        help_text=_('Score sur 100, issu de l’analyse NLP du CV.'),
+        help_text=_("Score sur 100, issu de l'analyse NLP du CV."),
     )
     profile_embedding = EmbeddingField(
         dimensions=settings.EMBEDDING_DIMENSION,
@@ -86,12 +86,12 @@ class Profile(models.Model):
         help_text=_('Vecteur dense du profil pour similarité cosinus avec les fiches métiers.'),
     )
     analysis_status = models.CharField(
-        _('statut d’analyse CV'),
+        _("statut d'analyse CV"),
         max_length=20,
         choices=AnalysisStatus.choices,
         default=AnalysisStatus.NOT_STARTED,
     )
-    analysis_error = models.TextField(_('erreur d’analyse'), blank=True)
+    analysis_error = models.TextField(_("erreur d'analyse"), blank=True)
     nlp_metadata = models.JSONField(
         _('métadonnées NLP'),
         default=dict,
@@ -110,8 +110,16 @@ class Profile(models.Model):
 
 class Skill(models.Model):
     """
-    Compétence référencée ou extraite du CV : nom + embedding pour recherche / filtrage avancé.
+    Compétence référencée ou extraite du CV : nom + niveau + embedding pour recherche / filtrage avancé.
     """
+
+    LEVEL_CHOICES = [
+        (1, 'Débutant'),
+        (2, 'Basique'),
+        (3, 'Intermédiaire'),
+        (4, 'Avancé'),
+        (5, 'Expert'),
+    ]
 
     profile = models.ForeignKey(
         Profile,
@@ -120,9 +128,15 @@ class Skill(models.Model):
         verbose_name=_('profil'),
         null=True,
         blank=True,
-        help_text=_('Renseigné pour les compétences extraites d’un CV ; vide pour le référentiel global.'),
+        help_text=_("Renseigne pour les competences extraites d'un CV ; vide pour le referentiel global."),
     )
     name = models.CharField(_('nom de la compétence'), max_length=255)
+    level = models.IntegerField(
+        _('niveau (1-5)'),
+        default=3,
+        choices=LEVEL_CHOICES,
+        help_text=_('Auto-évaluation : 1=Débutant, 3=Intermédiaire, 5=Expert'),
+    )
     embedding = EmbeddingField(
         dimensions=settings.EMBEDDING_DIMENSION,
         null=True,
@@ -164,7 +178,7 @@ class Job(models.Model):
         _('compétences attendues'),
         default=list,
         blank=True,
-        help_text=_('Liste de libellés pour l’analyse d’écart (skill gap) et le marché.'),
+        help_text=_("Liste de libelles pour l'analyse d'ecart (skill gap) et le marche."),
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -218,7 +232,7 @@ class Recommendation(models.Model):
 
 class CoachMessage(models.Model):
     """
-    Message du fil de discussion avec le coach IA (simulation d’entretien / conseils carrière).
+    Message du fil de discussion avec le coach IA (simulation d'entretien / conseils carrière).
     """
 
     class Role(models.TextChoices):
@@ -262,7 +276,7 @@ class Role(models.Model):
 
 
 class UserRole(models.Model):
-    """Attribution d’un rôle RBAC à un utilisateur."""
+    """Attribution d'un rôle RBAC à un utilisateur."""
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -291,7 +305,7 @@ class UserRole(models.Model):
 
 class OnboardingProgress(models.Model):
     """
-    Wizard d’onboarding (6 étapes) : identité, académique, CV/NLP, soft skills (20Q), RIASEC, synthèse.
+    Wizard d'onboarding (6 étapes) : identité, académique, CV/NLP, soft skills (20Q), RIASEC, synthèse.
     """
 
     user = models.OneToOneField(
